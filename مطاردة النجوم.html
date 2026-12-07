@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>مطاردة النجوم</title>
+<style>
+:root{--bg1:#0b1030;--bg2:#2a1b5e;--gold:#ffd54a;--ink:#f5f3ff;--red:#ff6b6b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:linear-gradient(180deg,var(--bg1),var(--bg2));color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;overflow:hidden;touch-action:manipulation}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:14px 18px;font-size:20px;font-weight:700;z-index:2;pointer-events:none}
+#hud span b{color:var(--gold);font-variant-numeric:tabular-nums}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:rgba(8,10,35,.72);z-index:3}
+.screen.hide{display:none}
+.screen h1{margin:0;font-size:40px;color:var(--gold)}
+.screen p{margin:0;max-width:340px;line-height:1.7;opacity:.9}
+button{font:inherit;font-size:20px;font-weight:700;padding:12px 34px;border:0;border-radius:999px;background:var(--gold);color:#2a1b5e;cursor:pointer}
+button:active{transform:scale(.96)}
+</style>
+<div id="hud"><span>⭐ النقاط: <b id="score">0</b></span><span>⏱ <b id="time">30</b></span></div>
+<canvas id="game"></canvas>
+
+<div class="screen" id="start">
+  <h1>⭐ مطاردة النجوم</h1>
+  <p>المس النجوم الذهبية قبل أن تسقط واجمع أكبر عدد منها خلال 30 ثانية.<br>احذر من المذنبات الحمراء 🔴 فهي تخصم 3 نقاط!</p>
+  <button id="go">ابدأ اللعب</button>
+</div>
+<div class="screen hide" id="end">
+  <h1>انتهى الوقت!</h1>
+  <p>جمعت <b id="final" style="color:var(--gold);font-size:28px">0</b> نجمة<br><span id="best"></span></p>
+  <button id="again">العب مرة أخرى</button>
+</div>
+
+<script>
+const cv=document.getElementById('game'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let W,H,dpr;
+function resize(){dpr=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+
+const bg=Array.from({length:70},()=>({x:Math.random(),y:Math.random(),r:Math.random()*1.4+.3,t:Math.random()*6}));
+let items=[],bursts=[],score=0,left=30,running=false,last=0,spawnT=0,best=0;
+try{best=+localStorage.getItem('starBest')||0}catch(e){}
+
+function drawStar(x,y,R,rot,fill){
+  ctx.beginPath();
+  for(let i=0;i<10;i++){const r=i%2?R*.45:R,a=rot+i*Math.PI/5-Math.PI/2;ctx[i?'lineTo':'moveTo'](x+Math.cos(a)*r,y+Math.sin(a)*r)}
+  ctx.closePath();ctx.fillStyle=fill;ctx.shadowColor=fill;ctx.shadowBlur=18;ctx.fill();ctx.shadowBlur=0;
+}
+function spawn(){
+  const comet=Math.random()<.18, r=comet?20:16+Math.random()*14;
+  items.push({x:r+Math.random()*(W-2*r),y:-r,r,vy:(90+Math.random()*110)*(1+(30-left)/60),rot:Math.random()*3,comet});
+}
+function start(){
+  score=0;left=30;items=[];bursts=[];spawnT=0;running=true;last=performance.now();
+  $('score').textContent=0;$('time').textContent=30;
+  $('start').classList.add('hide');$('end').classList.add('hide');
+  requestAnimationFrame(loop);
+}
+function finish(){
+  running=false;$('final').textContent=score;
+  if(score>best){best=score;try{localStorage.setItem('starBest',best)}catch(e){}$('best').textContent='🏆 رقم قياسي جديد!'}
+  else $('best').textContent='أفضل نتيجة: '+best;
+  $('end').classList.remove('hide');
+}
+function hit(px,py){
+  if(!running)return;
+  for(let i=items.length-1;i>=0;i--){
+    const s=items[i];
+    if(Math.hypot(px-s.x,py-s.y)<s.r+14){
+      score=Math.max(0,score+(s.comet?-3:1));$('score').textContent=score;
+      for(let k=0;k<10;k++){const a=Math.random()*6.28,v=60+Math.random()*120;bursts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.5,c:s.comet?'#ff6b6b':'#ffd54a'})}
+      items.splice(i,1);return;
+    }
+  }
+}
+cv.addEventListener('pointerdown',e=>hit(e.clientX,e.clientY));
+
+function loop(t){
+  if(!running)return;
+  const dt=Math.min((t-last)/1000,.05);last=t;
+  left-=dt;spawnT-=dt;
+  if(spawnT<=0){spawn();spawnT=.45+Math.random()*.5}
+  if(left<=0){left=0;$('time').textContent=0;finish();return}
+  $('time').textContent=Math.ceil(left);
+  items.forEach(s=>{s.y+=s.vy*dt;s.rot+=dt*1.5});
+  items=items.filter(s=>s.y<H+40);
+  bursts.forEach(b=>{b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt});
+  bursts=bursts.filter(b=>b.life>0);
+
+  ctx.clearRect(0,0,W,H);
+  bg.forEach(s=>{ctx.globalAlpha=.4+.4*Math.sin(t/600+s.t);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s.x*W,s.y*H,s.r,0,6.28);ctx.fill()});
+  ctx.globalAlpha=1;
+  items.forEach(s=>s.comet?(drawComet(s)):drawStar(s.x,s.y,s.r,s.rot,'#ffd54a'));
+  bursts.forEach(b=>{ctx.globalAlpha=b.life*2;ctx.fillStyle=b.c;ctx.fillRect(b.x-2,b.y-2,4,4)});
+  ctx.globalAlpha=1;
+  requestAnimationFrame(loop);
+}
+function drawComet(s){
+  const g=ctx.createLinearGradient(s.x,s.y-s.r*3,s.x,s.y);
+  g.addColorStop(0,'rgba(255,107,107,0)');g.addColorStop(1,'rgba(255,107,107,.7)');
+  ctx.fillStyle=g;ctx.fillRect(s.x-s.r*.5,s.y-s.r*3,s.r,s.r*3);
+  ctx.beginPath();ctx.arc(s.x,s.y,s.r*.8,0,6.28);ctx.fillStyle='#ff6b6b';ctx.shadowColor='#ff6b6b';ctx.shadowBlur=18;ctx.fill();ctx.shadowBlur=0;
+}
+$('go').onclick=start;$('again').onclick=start;
+</script>
+</body>
+</html>
